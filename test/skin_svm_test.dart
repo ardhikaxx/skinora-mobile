@@ -20,7 +20,7 @@ void main() {
 
       expect(parsed.features.length, 2000);
       expect(parsed.labels.length, 2000);
-      expect(parsed.features.first.length, 7);
+      expect(parsed.features.first.length, 9);
 
       final counts = <String, int>{};
       for (final label in parsed.labels) {
@@ -150,6 +150,54 @@ void main() {
       );
       expect(SkinSvmService.encodeGender('Perempuan'), 1.0);
       expect(SkinSvmService.encodeGender('Laki-laki'), 0.0);
+    });
+
+    test('Klasifikasi rentang Temperature (10-17, 18-26, 27-40°C) dan Humidity (0-39, 40-60, 61-100%) sesuai aturan', () {
+      // Temperature: 10–17°C Dingin (Low), 18–26°C Normal (Medium), 27–40°C Panas (High)
+      for (final t in [10.0, 14.0, 17.0]) {
+        final r = SkinSvmService.classifyTemperatureByValue(t);
+        expect(r.label, 'Dingin');
+        expect(r.levelTag, 'Low');
+        expect(r.encodedLevel, 0.0);
+      }
+      for (final t in [18.0, 22.0, 26.0]) {
+        final r = SkinSvmService.classifyTemperatureByValue(t);
+        expect(r.label, 'Normal');
+        expect(r.levelTag, 'Medium');
+        expect(r.encodedLevel, 0.5);
+      }
+      for (final t in [27.0, 32.0, 40.0]) {
+        final r = SkinSvmService.classifyTemperatureByValue(t);
+        expect(r.label, 'Panas');
+        expect(r.levelTag, 'High');
+        expect(r.encodedLevel, 1.0);
+      }
+
+      // Humidity: 0–39% Rendah (Low), 40–60% Normal (Medium), 61–100% Tinggi (High)
+      for (final h in [0.0, 25.0, 39.0]) {
+        final r = SkinSvmService.classifyHumidityByValue(h);
+        expect(r.label, 'Rendah');
+        expect(r.levelTag, 'Low');
+        expect(r.encodedLevel, 0.0);
+      }
+      for (final h in [40.0, 50.0, 60.0]) {
+        final r = SkinSvmService.classifyHumidityByValue(h);
+        expect(r.label, 'Normal');
+        expect(r.levelTag, 'Medium');
+        expect(r.encodedLevel, 0.5);
+      }
+      for (final h in [61.0, 74.0, 100.0]) {
+        final r = SkinSvmService.classifyHumidityByValue(h);
+        expect(r.label, 'Tinggi');
+        expect(r.levelTag, 'High');
+        expect(r.encodedLevel, 1.0);
+      }
+
+      // Deteksi label rentang & input kosong
+      expect(SkinSvmService.detectTemperatureRange(''), isNull);
+      expect(SkinSvmService.detectHumidityRange(''), isNull);
+      expect(SkinSvmService.detectTemperatureRange('27–40°C')?.label, 'Panas');
+      expect(SkinSvmService.detectHumidityRange('0–39%')?.label, 'Rendah');
     });
 
     testWidgets('SkinCheckQuestion5Page menampilkan hasil RBF-SVM dan badge keyakinan di SkinCheckResultPage', (tester) async {

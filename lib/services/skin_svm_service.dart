@@ -5,6 +5,42 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'skin_svm_classifier.dart';
 
+/// Deskripsi rentang suhu atau kelembapan untuk fitur kategori RBF-SVM.
+class SkinEnvironmentRange {
+  /// Label kategori bahasa Indonesia (`Dingin`/`Normal`/`Panas` atau `Rendah`/`Normal`/`Tinggi`).
+  final String label;
+
+  /// Tag level sesuai standar dataset (`Low`, `Medium`, `High`).
+  final String levelTag;
+
+  /// Teks rentang tampilan UI, misalnya `10–17°C` atau `0–39%`.
+  final String rangeText;
+
+  /// Keterangan singkat kondisi udara.
+  final String description;
+
+  /// Nilai numerik ternormalisasi untuk fitur SVM: `0.0` (Low), `0.5` (Medium), `1.0` (High).
+  final double encodedLevel;
+
+  /// Nilai numerik representatif ketika pengguna memilih rentang tanpa angka pasti.
+  final double representativeValue;
+
+  /// Teks isian standar ketika pengguna memilih kartu rentang di kuesioner.
+  final String sampleInput;
+
+  const SkinEnvironmentRange({
+    required this.label,
+    required this.levelTag,
+    required this.rangeText,
+    required this.description,
+    required this.encodedLevel,
+    required this.representativeValue,
+    required this.sampleInput,
+  });
+
+  String get displayLabel => '$label ($levelTag)';
+}
+
 /// Hasil lengkap analisis Skin Check berbasis model RBF Kernel SVM.
 class SkinCheckSvmPrediction {
   /// Label tipe kulit dalam bahasa Indonesia:
@@ -30,6 +66,12 @@ class SkinCheckSvmPrediction {
   /// Skor margin mentah dari hyperplane RBF SVM per kelas (key kelas dataset).
   final Map<String, double> decisionScores;
 
+  /// Kategori rentang kelembapan udara yang terdeteksi untuk SVM.
+  final SkinEnvironmentRange humidityRange;
+
+  /// Kategori rentang suhu cuaca yang terdeteksi untuk SVM.
+  final SkinEnvironmentRange temperatureRange;
+
   const SkinCheckSvmPrediction({
     required this.skinType,
     required this.rawDatasetLabel,
@@ -38,6 +80,8 @@ class SkinCheckSvmPrediction {
     required this.confidence,
     required this.probabilities,
     required this.decisionScores,
+    required this.humidityRange,
+    required this.temperatureRange,
   });
 }
 
@@ -48,9 +92,85 @@ class SkinSvmService {
 
   static const String datasetAssetPath = 'assets/dataset/skin-type.csv';
 
-  /// Bobot fitur: 5 fitur kondisi kulit & lingkungan diberi bobot penuh (1.0),
-  /// sedangkan Age & Gender diberi bobot ringan (0.1) agar sesuai struktur
-  /// 7 kolom dataset tanpa menambah noise jarak RBF.
+  /// Rentang suhu udara untuk SVM:
+  /// - 10–17°C: Dingin (Low)
+  /// - 18–26°C: Normal (Medium)
+  /// - 27–40°C: Panas (High)
+  static const List<SkinEnvironmentRange> temperatureRanges = [
+    SkinEnvironmentRange(
+      label: 'Dingin',
+      levelTag: 'Low',
+      rangeText: '10–17°C',
+      description: 'Suhu udara relatif rendah',
+      encodedLevel: 0.0,
+      representativeValue: 14.0,
+      sampleInput: '14°C',
+    ),
+    SkinEnvironmentRange(
+      label: 'Normal',
+      levelTag: 'Medium',
+      rangeText: '18–26°C',
+      description: 'Suhu udara sedang',
+      encodedLevel: 0.5,
+      representativeValue: 22.0,
+      sampleInput: '22°C',
+    ),
+    SkinEnvironmentRange(
+      label: 'Panas',
+      levelTag: 'High',
+      rangeText: '27–40°C',
+      description: 'Suhu udara relatif tinggi',
+      encodedLevel: 1.0,
+      representativeValue: 28.0,
+      sampleInput: '28°C',
+    ),
+  ];
+
+  /// Rentang kelembapan udara untuk SVM:
+  /// - 0–39%: Rendah (Low)
+  /// - 40–60%: Normal (Medium)
+  /// - 61–100%: Tinggi (High)
+  static const List<SkinEnvironmentRange> humidityRanges = [
+    SkinEnvironmentRange(
+      label: 'Rendah',
+      levelTag: 'Low',
+      rangeText: '0–39%',
+      description: 'Udara cenderung kering',
+      encodedLevel: 0.0,
+      representativeValue: 30.0,
+      sampleInput: '30%',
+    ),
+    SkinEnvironmentRange(
+      label: 'Normal',
+      levelTag: 'Medium',
+      rangeText: '40–60%',
+      description: 'Kelembapan sedang',
+      encodedLevel: 0.5,
+      representativeValue: 50.0,
+      sampleInput: '50%',
+    ),
+    SkinEnvironmentRange(
+      label: 'Tinggi',
+      levelTag: 'High',
+      rangeText: '61–100%',
+      description: 'Udara cenderung lembap',
+      encodedLevel: 1.0,
+      representativeValue: 72.0,
+      sampleInput: '72%',
+    ),
+  ];
+
+  /// Batas domain pengamatan dataset untuk mencegah degradasi jarak RBF
+  /// pada suhu atau kelembapan ekstrem di luar rentang training.
+  static const double _datasetMinHumidity = 20.0;
+  static const double _datasetMaxHumidity = 80.0;
+  static const double _datasetMinTemperature = 10.0;
+  static const double _datasetMaxTemperature = 34.9;
+
+  /// Bobot fitur 9D:
+  /// - Age & Gender: 0.1
+  /// - 5 fitur utama (Hydration, Oil, Sensitivity, Humidity, Temperature): 1.0
+  /// - 2 fitur rentang kategori (Humidity_Range, Temperature_Range): 0.5
   static const List<double> featureWeights = [
     0.1, // Age
     0.1, // Gender
@@ -59,6 +179,8 @@ class SkinSvmService {
     1.0, // Sensitivity
     1.0, // Humidity
     1.0, // Temperature
+    0.5, // Humidity_Range (0.0=Rendah, 0.5=Normal, 1.0=Tinggi)
+    0.5, // Temperature_Range (0.0=Dingin, 0.5=Normal, 1.0=Panas)
   ];
 
   static Future<MultiClassRbfSvm>? _modelFuture;
@@ -151,6 +273,8 @@ class SkinSvmService {
           sensitivity,
           humidity,
           temperature,
+          classifyHumidityByValue(humidity).encodedLevel,
+          classifyTemperatureByValue(temperature).encodedLevel,
         ]),
       );
       labels.add(label);
@@ -202,10 +326,15 @@ class SkinSvmService {
     final hydrationVal = encodeHydrationLevel(conditionAfterWash);
     final oilVal = encodeOilLevel(oilCondition);
     final sensitivityVal = encodeSensitivityLevel(sensitivity);
-    final humidityVal =
-        parseNumericInput(humidity, fallback: 50.0, minVal: 0.0, maxVal: 100.0);
-    final tempVal =
-        parseNumericInput(temperature, fallback: 25.0, minVal: -10.0, maxVal: 60.0);
+
+    final resolvedHum = resolveHumidity(humidity);
+    final resolvedTemp = resolveTemperature(temperature);
+    final humidityVal = resolvedHum.numericValue
+        .clamp(_datasetMinHumidity, _datasetMaxHumidity)
+        .toDouble();
+    final tempVal = resolvedTemp.numericValue
+        .clamp(_datasetMinTemperature, _datasetMaxTemperature)
+        .toDouble();
 
     final vector = Float64List.fromList([
       ageVal,
@@ -215,6 +344,8 @@ class SkinSvmService {
       sensitivityVal,
       humidityVal,
       tempVal,
+      resolvedHum.range.encodedLevel,
+      resolvedTemp.range.encodedLevel,
     ]);
 
     final result = model.predict(vector);
@@ -240,7 +371,143 @@ class SkinSvmService {
       confidence: result.confidence,
       probabilities: localizedProbs,
       decisionScores: result.decisionScores,
+      humidityRange: resolvedHum.range,
+      temperatureRange: resolvedTemp.range,
     );
+  }
+
+  /// Klasifikasi suhu numerik ke rentang Dingin (10–17°C), Normal (18–26°C), Panas (27–40°C).
+  static SkinEnvironmentRange classifyTemperatureByValue(double temperature) {
+    if (temperature < 18.0) return temperatureRanges[0];
+    if (temperature < 27.0) return temperatureRanges[1];
+    return temperatureRanges[2];
+  }
+
+  /// Klasifikasi kelembapan numerik ke rentang Rendah (0–39%), Normal (40–60%), Tinggi (61–100%).
+  static SkinEnvironmentRange classifyHumidityByValue(double humidity) {
+    if (humidity < 40.0) return humidityRanges[0];
+    if (humidity < 61.0) return humidityRanges[1];
+    return humidityRanges[2];
+  }
+
+  static const _tempKeywords = [
+    ['dingin', 'low', '10-17', '10–17'],
+    ['normal', 'sedang', 'medium', '18-26', '18–26'],
+    ['panas', 'high', 'tinggi', '27-40', '27–40'],
+  ];
+
+  static const _humKeywords = [
+    ['rendah', 'kering', 'low', '0-39', '0–39'],
+    ['normal', 'sedang', 'medium', '40-60', '40–60'],
+    ['tinggi', 'lembap', 'high', '61-100', '61–100'],
+  ];
+
+  /// Menguraikan input suhu (angka maupun label/rentang) menjadi kategori & nilai numerik.
+  static ({SkinEnvironmentRange range, double numericValue}) resolveTemperature(
+    String raw,
+  ) =>
+      _resolveEnvironmentInput(
+        raw,
+        ranges: temperatureRanges,
+        byValue: classifyTemperatureByValue,
+        minVal: -10.0,
+        maxVal: 60.0,
+        rangeKeywords: _tempKeywords,
+      );
+
+  /// Menguraikan input kelembapan (angka maupun label/rentang) menjadi kategori & nilai numerik.
+  static ({SkinEnvironmentRange range, double numericValue}) resolveHumidity(
+    String raw,
+  ) =>
+      _resolveEnvironmentInput(
+        raw,
+        ranges: humidityRanges,
+        byValue: classifyHumidityByValue,
+        minVal: 0.0,
+        maxVal: 100.0,
+        rangeKeywords: _humKeywords,
+      );
+
+  /// Mendeteksi kategori rentang dari teks input UI jika valid; null bila kosong atau tidak dikenali.
+  static SkinEnvironmentRange? detectTemperatureRange(String raw) =>
+      _tryResolveEnvironmentInput(
+        raw,
+        ranges: temperatureRanges,
+        byValue: classifyTemperatureByValue,
+        minVal: -10.0,
+        maxVal: 60.0,
+        rangeKeywords: _tempKeywords,
+      )?.range;
+
+  static SkinEnvironmentRange? detectHumidityRange(String raw) =>
+      _tryResolveEnvironmentInput(
+        raw,
+        ranges: humidityRanges,
+        byValue: classifyHumidityByValue,
+        minVal: 0.0,
+        maxVal: 100.0,
+        rangeKeywords: _humKeywords,
+      )?.range;
+
+  static ({SkinEnvironmentRange range, double numericValue})
+      _resolveEnvironmentInput(
+    String raw, {
+    required List<SkinEnvironmentRange> ranges,
+    required SkinEnvironmentRange Function(double) byValue,
+    required double minVal,
+    required double maxVal,
+    required List<List<String>> rangeKeywords,
+  }) =>
+      _tryResolveEnvironmentInput(
+        raw,
+        ranges: ranges,
+        byValue: byValue,
+        minVal: minVal,
+        maxVal: maxVal,
+        rangeKeywords: rangeKeywords,
+      ) ??
+      (range: ranges[1], numericValue: ranges[1].representativeValue);
+
+  static ({SkinEnvironmentRange range, double numericValue})?
+      _tryResolveEnvironmentInput(
+    String raw, {
+    required List<SkinEnvironmentRange> ranges,
+    required SkinEnvironmentRange Function(double) byValue,
+    required double minVal,
+    required double maxVal,
+    required List<List<String>> rangeKeywords,
+  }) {
+    final normalized = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    if (normalized.isEmpty) return null;
+    for (int i = 0; i < ranges.length; i++) {
+      for (final kw in rangeKeywords[i]) {
+        if (normalized.contains(kw)) {
+          return (range: ranges[i], numericValue: ranges[i].representativeValue);
+        }
+      }
+    }
+
+    final parsed = _tryParseNumber(raw, minVal: minVal, maxVal: maxVal);
+    if (parsed != null) {
+      return (range: byValue(parsed), numericValue: parsed);
+    }
+
+    return null;
+  }
+
+  static double? _tryParseNumber(
+    String raw, {
+    required double minVal,
+    required double maxVal,
+  }) {
+    final normalized = raw.replaceAll(',', '.');
+    final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(normalized);
+    if (match == null) return null;
+    final parsed = double.tryParse(match.group(0)!);
+    if (parsed == null || parsed.isNaN || parsed.isInfinite) return null;
+    if (parsed < minVal) return minVal;
+    if (parsed > maxVal) return maxVal;
+    return parsed;
   }
 
   /// Encode gender dari input UI Indonesia maupun dataset (`Female` = 1.0, `Male` = 0.0).
@@ -304,16 +571,8 @@ class SkinSvmService {
     required double fallback,
     required double minVal,
     required double maxVal,
-  }) {
-    final normalized = raw.replaceAll(',', '.');
-    final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(normalized);
-    if (match == null) return fallback;
-    final parsed = double.tryParse(match.group(0)!);
-    if (parsed == null || parsed.isNaN || parsed.isInfinite) return fallback;
-    if (parsed < minVal) return minVal;
-    if (parsed > maxVal) return maxVal;
-    return parsed;
-  }
+  }) =>
+      _tryParseNumber(raw, minVal: minVal, maxVal: maxVal) ?? fallback;
 
   static String mapDatasetLabelToIndonesian(String label) {
     switch (label.trim().toLowerCase()) {

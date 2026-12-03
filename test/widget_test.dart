@@ -1365,7 +1365,11 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: ManajemenEdukasiPage(initialArticles: sampleArticles()),
+        home: ManajemenEdukasiPage(
+          initialArticles: sampleArticles(),
+          currentAdminId: 'admin_1',
+          currentAdminEmail: 'admin.utama@skinora.id',
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -1399,7 +1403,11 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: ManajemenEdukasiPage(initialArticles: sampleArticles()),
+        home: ManajemenEdukasiPage(
+          initialArticles: sampleArticles(),
+          currentAdminId: 'admin_1',
+          currentAdminEmail: 'admin.utama@skinora.id',
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -1535,7 +1543,11 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: ManajemenEdukasiPage(initialArticles: sampleArticles()),
+        home: ManajemenEdukasiPage(
+          initialArticles: sampleArticles(),
+          currentAdminId: 'admin_1',
+          currentAdminEmail: 'admin.utama@skinora.id',
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -1760,8 +1772,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: JadwalDokterPage(showBottomNav: true),
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        ),
+        home: const JadwalDokterPage(showBottomNav: true),
       ),
     );
     await tester.pumpAndSettle();
@@ -1806,12 +1822,28 @@ void main() {
     await tester.tap(find.text('Tambah Slot Baru'));
     await tester.pumpAndSettle();
 
-    // Enter start and end time
-    final startField = find.widgetWithText(TextField, '09.00');
-    final endField = find.widgetWithText(TextField, '09.30');
-    await tester.enterText(startField, '15:30');
-    await tester.enterText(endField, '16:00');
-    await tester.pumpAndSettle();
+    // Pick start and end time via clock picker (TimePickerDialog in text input mode)
+    Future<void> pickTimeViaPicker(
+      Finder field,
+      String hour,
+      String minute,
+    ) async {
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      final inputs = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(inputs.at(0), hour);
+      await tester.enterText(inputs.at(1), minute);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    await pickTimeViaPicker(find.widgetWithText(TextField, '09.00'), '15', '30');
+    await pickTimeViaPicker(find.widgetWithText(TextField, '09.30'), '16', '00');
 
     // Tap "Simpan Slot"
     await tester.tap(find.text('Simpan Slot'));
@@ -1824,11 +1856,11 @@ void main() {
 
     // Form is closed and new slot appears
     expect(find.text('Slot Baru'), findsNothing);
-    expect(find.text('15:30 - 16:00'), findsOneWidget);
+    expect(find.text('15.30 - 16.00'), findsOneWidget);
 
     // 4. Delete slot with confirmation dialog: First test "Batal"
     final newSlotContainer = find.ancestor(
-      of: find.text('15:30 - 16:00'),
+      of: find.text('15.30 - 16.00'),
       matching: find.byWidgetPredicate(
         (widget) => widget is Container && widget.child is Row,
       ),
@@ -1853,7 +1885,7 @@ void main() {
 
     // Dialog dismissed and slot still exists
     expect(find.text('Hapus Slot?'), findsNothing);
-    expect(find.text('15:30 - 16:00'), findsOneWidget);
+    expect(find.text('15.30 - 16.00'), findsOneWidget);
 
     // Tap Hapus again and confirm with "Ya, Hapus"
     await tester.tap(hapusButton);
@@ -1874,7 +1906,7 @@ void main() {
 
     // Dialog dismissed and slot removed
     expect(find.text('Berhasil'), findsNothing);
-    expect(find.text('15:30 - 16:00'), findsNothing);
+    expect(find.text('15.30 - 16.00'), findsNothing);
   });
 
   testWidgets('Test RuangChatDokterPage UI, message sending, and finish confirmation cancel', (tester) async {

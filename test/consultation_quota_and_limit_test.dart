@@ -147,6 +147,26 @@ void main() {
     });
   });
 
+  Future<void> pickTimeViaPicker(
+    WidgetTester tester,
+    Finder field,
+    String hour,
+    String minute,
+  ) async {
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final inputs = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(inputs.at(0), hour);
+    await tester.enterText(inputs.at(1), minute);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }
+
   group('JadwalDokterPage Slot Baru & Quota UI Tests', () {
     testWidgets('Card Jadwal & Kuota Praktik tidak ada, hanya tombol Tambah Slot Baru', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
@@ -167,15 +187,19 @@ void main() {
       expect(find.text('Tambah Slot Baru'), findsOneWidget);
     });
 
-    testWidgets('Buka form Tambah Slot Baru dan otomatis mengisi jam selesai saat jam mulai diisi', (tester) async {
+    testWidgets('Buka form Tambah Slot Baru menampilkan input tanggal, jam mulai, jam selesai bebas tanpa auto-fill', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: JadwalDokterPage(),
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child!,
+          ),
+          home: const JadwalDokterPage(),
         ),
       );
       await tester.pumpAndSettle();
@@ -185,21 +209,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Slot Baru'), findsOneWidget);
+      expect(find.text('TANGGAL'), findsOneWidget);
       expect(find.text('JAM MULAI'), findsOneWidget);
       expect(find.text('JAM SELESAI'), findsOneWidget);
-      expect(find.text('LIMIT PASIEN (KUOTA PER SESI)'), findsOneWidget);
+      expect(find.text('LIMIT PASIEN (KUOTA PER SESI)'), findsNothing);
 
-      // Cari input jam mulai dan jam selesai
+      // Cari input tanggal, jam mulai, dan jam selesai (tanpa input kuota)
       final textFields = find.byType(TextField);
-      expect(textFields, findsNWidgets(4)); // tanggal, jam mulai, jam selesai, kuota
+      expect(textFields, findsNWidgets(3));
 
-      // Input jam mulai 10.00
-      await tester.enterText(textFields.at(1), '10.00');
-      await tester.pumpAndSettle();
+      // Pilih jam mulai 10.00 lewat time picker
+      await pickTimeViaPicker(tester, textFields.at(1), '10', '00');
 
-      // Jam selesai otomatis terisi 10.25 (+25 menit sesi)
+      // Jam mulai terisi 10.00 dan jam selesai tetap kosong (input bebas)
+      final startField = tester.widget<TextField>(textFields.at(1));
       final endField = tester.widget<TextField>(textFields.at(2));
-      expect(endField.controller?.text, '10.25');
+      expect(startField.controller?.text, '10.00');
+      expect(endField.controller?.text, '');
     });
 
     testWidgets('Simpan slot baru dari form Tambah Slot Baru berhasil', (tester) async {
@@ -209,8 +235,12 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: JadwalDokterPage(),
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child!,
+          ),
+          home: const JadwalDokterPage(),
         ),
       );
       await tester.pumpAndSettle();
@@ -220,9 +250,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final textFields = find.byType(TextField);
-      await tester.enterText(textFields.at(0), 'Senin, 3 November 2026');
-      await tester.enterText(textFields.at(1), '13.00');
-      await tester.pumpAndSettle();
+
+      // Pilih jam mulai 13.00 dan jam selesai 13.25
+      await pickTimeViaPicker(tester, textFields.at(1), '13', '00');
+      await pickTimeViaPicker(tester, textFields.at(2), '13', '25');
 
       // Tap Simpan Slot
       await tester.tap(find.text('Simpan Slot'));
@@ -233,9 +264,9 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 
-      // Slot 13.00 - 13.25 muncul di jadwal (sesi 25 menit, kuota 1 pasien)
+      // Slot 13.00 - 13.25 muncul di jadwal dengan status Tersedia (1-on-1)
       expect(find.text('13.00 - 13.25'), findsOneWidget);
-      expect(find.text('Limit 1 Pasien'), findsOneWidget);
+      expect(find.text('Tersedia'), findsOneWidget);
     });
 
     testWidgets('Slot yang terisi sebagian atau penuh menampilkan indikator kuota yang tepat', (tester) async {
@@ -286,7 +317,7 @@ void main() {
       expect(find.text('Budi, Ani'), findsOneWidget);
       expect(find.text('Sisa 1/2'), findsOneWidget);
       expect(find.text('Citra'), findsOneWidget);
-      expect(find.text('Limit 2 Pasien'), findsOneWidget);
+      expect(find.text('Tersedia'), findsOneWidget);
     });
   });
 
