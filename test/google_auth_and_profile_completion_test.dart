@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:skinora_app/components/buttons/google_auth_button.dart';
 import 'package:skinora_app/components/dialogs/lengkapi_data_diri_dialog.dart';
 import 'package:skinora_app/models/user_profile.dart';
@@ -639,6 +640,53 @@ void main() {
       expect(capturedNik, '3171011008010002');
       expect(capturedAddress, 'Jl. Asia Afrika No. 10, Bandung');
       expect(find.textContaining('Pendaftaran berhasil!'), findsOneWidget);
+    });
+  });
+
+  group('Konfigurasi & Pesan Error Google Sign-In', () {
+    test('Web Client ID diset eksplisit sesuai google-services.json', () {
+      expect(
+        AuthService.googleWebClientId,
+        '1018258328928-c5ji7q8d3siho7b240houcrl968tfhc3.apps.googleusercontent.com',
+      );
+    });
+
+    test('describeAuthError memetakan GoogleSignInException secara spesifik', () {
+      expect(
+        AuthService.describeAuthError(
+          const GoogleSignInException(
+            code: GoogleSignInExceptionCode.clientConfigurationError,
+            description: 'serverClientId must be provided on Android',
+          ),
+        ),
+        contains('Konfigurasi Google Sign-In'),
+      );
+
+      expect(
+        AuthService.describeAuthError(
+          const GoogleSignInException(
+            code: GoogleSignInExceptionCode.unknownError,
+            description: 'No credential available',
+          ),
+        ),
+        contains('Belum ada akun Google aktif'),
+      );
+
+      expect(
+        AuthService.describeAuthError(
+          const GoogleSignInException(
+            code: GoogleSignInExceptionCode.canceled,
+          ),
+        ),
+        'Login Google dibatalkan.',
+      );
+
+      expect(
+        AuthService.describeAuthError(
+          FirebaseAuthException(code: 'web-context-canceled'),
+        ),
+        'Login Google dibatalkan.',
+      );
     });
   });
 }

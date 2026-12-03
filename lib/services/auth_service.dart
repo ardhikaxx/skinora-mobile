@@ -48,14 +48,46 @@ class AuthService {
     String? address,
   })? mockRegisterHandler;
 
+  /// Web Client ID (`client_type: 3`) dari `android/app/google-services.json`.
+  /// Diberikan secara eksplisit ke `GoogleSignIn.instance.initialize` agar
+  /// Android Credential Manager selalu memiliki `serverClientId` walaupun
+  /// plugin Gradle google-services tidak terpasang.
+  static const String googleWebClientId =
+      '1018258328928-c5ji7q8d3siho7b240houcrl968tfhc3.apps.googleusercontent.com';
+
   static bool _googleSignInInitialized = false;
-  static Future<void> _ensureGoogleSignInInitialized() async {
-    if (_googleSignInInitialized) return;
+  static Future<void>? _googleSignInInitFuture;
+
+  static Future<void> _ensureGoogleSignInInitialized() {
+    if (_googleSignInInitialized) return Future<void>.value();
+    final inFlight = _googleSignInInitFuture;
+    if (inFlight != null) return inFlight;
+
+    final future = () async {
+      try {
+        await GoogleSignIn.instance.initialize(
+          serverClientId: googleWebClientId,
+        );
+        _googleSignInInitialized = true;
+      } finally {
+        _googleSignInInitFuture = null;
+      }
+    }();
+    _googleSignInInitFuture = future;
+    return future;
+  }
+
+  static Future<UserCredential?> _signInWithGoogleProviderFallback() async {
     try {
-      await GoogleSignIn.instance.initialize();
-      _googleSignInInitialized = true;
-    } catch (e) {
-      debugPrint('[AUTH] GoogleSignIn.initialize: $e');
+      final provider = GoogleAuthProvider()..setCustomParameters({'prompt': 'select_account'});
+      return await _auth.signInWithProvider(provider);
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'web-context-canceled' ||
+          e.code == 'popup-closed-by-user' ||
+          e.code == 'canceled') {
+        return null;
+      }
+      rethrow;
     }
   }
 
@@ -71,15 +103,22 @@ class AuthService {
 
     try {
       if (kIsWeb) {
-        final GoogleAuthProvider googleProvider = GoogleAuthProvider();
+        final GoogleAuthProvider googleProvider = GoogleAuthProvider()
+          ..setCustomParameters({'prompt': 'select_account'});
         return await _auth.signInWithPopup(googleProvider);
       } else {
         await _ensureGoogleSignInInitialized();
         final GoogleSignInAccount googleUser =
             await GoogleSignIn.instance.authenticate();
-        final GoogleSignInAuthentication googleAuth = googleUser.authentication;
+        final String? idToken = googleUser.authentication.idToken;
+        if (idToken == null || idToken.isEmpty) {
+          throw FirebaseAuthException(
+            code: 'invalid-credential',
+            message: 'Token Google Sign-In tidak tersedia.',
+          );
+        }
         final OAuthCredential credential = GoogleAuthProvider.credential(
-          idToken: googleAuth.idToken,
+          idToken: idToken,
         );
         return await _auth.signInWithCredential(credential);
       }
@@ -88,13 +127,18 @@ class AuthService {
         return null;
       }
       debugPrint('[AUTH] GoogleSignInException: ${e.code} → ${e.description}');
-      rethrow;
+      // Fallback ke OAuth provider Firebase bila Credential Manager bermasalah
+      // (mis. belum ada akun Google di emulator / layanan Play terbatas).
+      try {
+        return await _signInWithGoogleProviderFallback();
+      } catch (inner) {
+        debugPrint('[AUTH] fallback signInWithProvider gagal: $inner');
+        rethrow;
+      }
     } catch (e) {
       debugPrint('[AUTH] signInWithGoogle error: $e');
-      // Fallback menggunakan signInWithProvider bila terjadi kendala credential lokal
       try {
-        final provider = GoogleAuthProvider();
-        return await _auth.signInWithProvider(provider);
+        return await _signInWithGoogleProviderFallback();
       } catch (inner) {
         debugPrint('[AUTH] fallback signInWithProvider gagal: $inner');
         rethrow;
@@ -239,6 +283,13 @@ class AuthService {
   static Future<void> signOut() async {
     if (!Backend.useAuth) return;
     await _auth.signOut();
+    if (!kIsWeb && _googleSignInInitialized) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {
+        // Best-effort agar pemilihan akun Google berikutnya selalu bersih.
+      }
+    }
   }
 
   static Future<void> sendPasswordReset(String email) async {
@@ -324,7 +375,13 @@ class AuthService {
         case 'network-request-failed':
           return 'Koneksi gagal. Periksa jaringan Anda.';
         case 'operation-not-allowed':
-          return 'Metode Email/Password belum diaktifkan di Firebase.';
+          return 'Metode login ini belum diaktifkan di Firebase Console.';
+        case 'account-exists-with-different-credential':
+          return 'Email ini sudah terdaftar dengan metode masuk lain.';
+        case 'web-context-canceled':
+        case 'popup-closed-by-user':
+        case 'canceled':
+          return 'Login Google dibatalkan.';
         case 'register-not-allowed':
           return error.message ?? 'Pendaftaran tidak diizinkan untuk email ini.';
         case 'configuration-not-found':
@@ -334,6 +391,28 @@ class AuthService {
         default:
           debugPrint('Unhandled FirebaseAuthException code: ${error.code}');
           return 'Email atau password salah.';
+      }
+    }
+
+    if (error is GoogleSignInException) {
+      final desc = (error.description ?? '').toLowerCase();
+      switch (error.code) {
+        case GoogleSignInExceptionCode.canceled:
+          return 'Login Google dibatalkan.';
+        case GoogleSignInExceptionCode.interrupted:
+          return 'Proses login Google terputus. Silakan coba lagi.';
+        case GoogleSignInExceptionCode.uiUnavailable:
+          return 'Dialog akun Google tidak tersedia di perangkat ini.';
+        case GoogleSignInExceptionCode.clientConfigurationError:
+        case GoogleSignInExceptionCode.providerConfigurationError:
+          return 'Konfigurasi Google Sign-In bermasalah. Pastikan Google Play Services aktif dan diperbarui.';
+        case GoogleSignInExceptionCode.unknownError:
+          if (desc.contains('no credential')) {
+            return 'Belum ada akun Google aktif di perangkat. Tambahkan akun Google di pengaturan lalu coba lagi.';
+          }
+          return 'Gagal masuk dengan Google. Pastikan koneksi internet & layanan Google Play aktif.';
+        default:
+          return 'Gagal masuk dengan Google. Silakan coba lagi.';
       }
     }
 

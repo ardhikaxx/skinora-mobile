@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Web Client ID dari android/app/google-services.json untuk google_sign_in Android. -->
+    <string name="default_web_client_id" translatable="false">1018258328928-c5ji7q8d3siho7b240houcrl968tfhc3.apps.googleusercontent.com</string>
+</resources>

@@ -330,15 +330,33 @@ class UserService {
       return _profileFromDoc(docSnap.id, docSnap.data()!);
     }
 
-    // 2. Cek apakah ada dokumen users dengan email yang sama
+    // 2. Cek apakah ada dokumen users dengan email yang sama.
+    // Query global dibatasi oleh Security Rules untuk non-admin, jadi bila
+    // ditolak (permission-denied) cek khusus dokumen dokter lalu lanjut ke provision.
     if (normalizedEmail.isNotEmpty) {
-      final querySnap = await _users
-          .where('email', isEqualTo: normalizedEmail)
-          .limit(1)
-          .get();
-      if (querySnap.docs.isNotEmpty) {
-        final existing = querySnap.docs.first;
-        return _profileFromDoc(existing.id, existing.data());
+      try {
+        final querySnap = await _users
+            .where('email', isEqualTo: normalizedEmail)
+            .limit(1)
+            .get();
+        if (querySnap.docs.isNotEmpty) {
+          final existing = querySnap.docs.first;
+          return _profileFromDoc(existing.id, existing.data());
+        }
+      } on FirebaseException {
+        try {
+          final docQuery = await _users
+              .where('role', isEqualTo: 'dokter')
+              .where('email', isEqualTo: normalizedEmail)
+              .limit(1)
+              .get();
+          if (docQuery.docs.isNotEmpty) {
+            final existing = docQuery.docs.first;
+            return _profileFromDoc(existing.id, existing.data());
+          }
+        } on FirebaseException {
+          // Lanjut cek provisioned_accounts atau buat profil baru.
+        }
       }
     }
 
