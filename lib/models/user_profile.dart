@@ -100,9 +100,10 @@ class UserProfile {
   }
 
   /// Memeriksa apakah data diri pasien sudah benar-benar lengkap
-  /// (nama, telepon, tanggal lahir, jenis kelamin, dan alamat).
+  /// (NIK 16 digit, nama, telepon, tanggal lahir, jenis kelamin, dan alamat).
   bool get isPatientProfileComplete {
-    return name.trim().isNotEmpty &&
+    return hasValidNik &&
+        name.trim().isNotEmpty &&
         phone.trim().isNotEmpty &&
         birthDate.trim().isNotEmpty &&
         gender.trim().isNotEmpty &&

@@ -56,10 +56,11 @@ void main() {
   });
 
   group('Validasi Kelengkapan Data Profil Pasien (UserProfile.isPatientProfileComplete)', () {
-    test('Mengembalikan true bila nama, telepon, tanggal lahir, gender, dan alamat terisi lengkap', () {
+    test('Mengembalikan true bila NIK 16 digit, nama, telepon, tanggal lahir, gender, dan alamat terisi lengkap', () {
       final profile = UserProfile(
         docId: 'patient_1',
         uid: 'patient_1',
+        nik: '3171012345678902',
         name: 'Siti Rahma',
         email: 'siti@mail.com',
         phone: '081234567890',
@@ -72,10 +73,28 @@ void main() {
       expect(profile.isPatientProfileComplete, isTrue);
     });
 
+    test('Mengembalikan false bila NIK kosong atau kurang dari 16 digit', () {
+      final profile = UserProfile(
+        docId: 'patient_no_nik',
+        uid: 'patient_no_nik',
+        nik: '12345',
+        name: 'Siti Rahma',
+        email: 'siti@mail.com',
+        phone: '081234567890',
+        birthDate: '2000-05-15',
+        gender: 'Perempuan',
+        address: 'Jl. Merpati No. 45, Bandung',
+        role: 'pengguna',
+      );
+
+      expect(profile.isPatientProfileComplete, isFalse);
+    });
+
     test('Mengembalikan false bila alamat belum diisi', () {
       final profile = UserProfile(
         docId: 'patient_2',
         uid: 'patient_2',
+        nik: '3171012345678902',
         name: 'Siti Rahma',
         email: 'siti@mail.com',
         phone: '081234567890',
@@ -92,6 +111,7 @@ void main() {
       final profile = UserProfile(
         docId: 'patient_3',
         uid: 'patient_3',
+        nik: '3171012345678902',
         name: 'Andi',
         email: 'andi@mail.com',
         phone: '081234567890',
@@ -190,13 +210,19 @@ void main() {
       expect(find.text('Lengkapi Data Diri'), findsOneWidget);
       expect(find.text('budi@gmail.com'), findsOneWidget);
 
-      // Coba klik "Simpan & Lanjutkan" saat data masih kosong -> validasi error
+      // Coba klik "Simpan & Lanjutkan" saat NIK masih kosong -> validasi error
       final simpanBtn = find.text('Simpan & Lanjutkan');
       await tester.ensureVisible(simpanBtn);
       await tester.tap(simpanBtn);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Nomor telepon tidak valid'), findsOneWidget);
+      expect(find.textContaining('NIK wajib diisi tepat 16 digit'), findsOneWidget);
+
+      // Isi NIK 16 digit
+      await tester.enterText(
+        find.widgetWithText(TextField, '16 digit NIK KTP'),
+        '3171012345678902',
+      );
 
       // Isi nomor telepon
       await tester.enterText(
@@ -223,6 +249,7 @@ void main() {
       // Dialog tertutup dan menghasilkan profil yang lengkap
       expect(find.byType(LengkapiDataDiriDialog), findsNothing);
       expect(savedResult, isNotNull);
+      expect(savedResult!.nik, '3171012345678902');
       expect(savedResult!.phone, '081298765432');
       expect(savedResult!.birthDate, '1998-04-12');
       expect(savedResult!.address, 'Jl. Gatot Subroto No. 88, Jakarta Selatan');
@@ -361,12 +388,15 @@ void main() {
       final penggunaComplete = UserProfile(
         docId: 'user_complete_uid',
         uid: 'user_complete_uid',
+        nik: '3171012345678902',
         name: 'Rina Astuti',
         email: 'rina@gmail.com',
         phone: '081234567890',
         birthDate: '1999-01-20',
         gender: 'Perempuan',
         address: 'Jl. Surya Kencana No. 12',
+        ihsNumber: 'P20396488167',
+        satuSehatStatus: 'terhubung',
         role: 'pengguna',
         status: 'aktif',
       );
@@ -534,25 +564,13 @@ void main() {
       expect(find.text('nadia@gmail.com'), findsOneWidget);
     });
 
-    testWidgets('Register manual untuk pasien memicu modal template jika profil belum lengkap', (tester) async {
+    testWidgets('Register manual dengan NIK dan alamat langsung menyelesaikan profil tanpa modal tambahan', (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      // Akun hasil registrasi manual: role pengguna tapi address belum diisi
-      final manualRegistered = UserProfile(
-        docId: 'manual_uid_1',
-        uid: 'manual_uid_1',
-        name: 'Indah Kusuma',
-        email: 'indah@gmail.com',
-        phone: '081233445566',
-        birthDate: '2001-08-10',
-        gender: 'Perempuan',
-        address: '', // belum lengkap
-        role: 'pengguna',
-        status: 'aktif',
-      );
-      UserService.setMockCurrentProfile(manualRegistered);
+      String? capturedNik;
+      String? capturedAddress;
 
       AuthService.mockRegisterHandler = ({
         required name,
@@ -561,7 +579,11 @@ void main() {
         required password,
         birthDate,
         gender,
+        nik,
+        address,
       }) async {
+        capturedNik = nik;
+        capturedAddress = address;
         return FakeUserCredential(
           user: FakeUser(
             uid: 'manual_uid_1',
@@ -578,10 +600,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Isi form manual
+      // Isi form manual lengkap (termasuk NIK 16 digit dan Alamat)
       await tester.enterText(
         find.widgetWithText(TextField, 'Nama Anda'),
         'Indah Kusuma',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, '16 digit NIK KTP'),
+        '3171011008010002',
       );
       await tester.enterText(
         find.widgetWithText(TextField, 'contoh@email.com'),
@@ -591,11 +617,13 @@ void main() {
         find.widgetWithText(TextField, '081234567890'),
         '081233445566',
       );
-      // Birth date
-      final birthDateField = find.widgetWithText(TextField, 'Pilih Tanggal Lahir (YYYY-MM-DD)');
+      final birthDateField =
+          find.widgetWithText(TextField, 'Pilih Tanggal Lahir (YYYY-MM-DD)');
       await tester.enterText(birthDateField, '2001-08-10');
-
-      // Password
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Alamat domisili lengkap'),
+        'Jl. Asia Afrika No. 10, Bandung',
+      );
       await tester.enterText(
         find.widgetWithText(TextField, 'Minimal 4 karakter'),
         'pass1234',
@@ -606,15 +634,11 @@ void main() {
       await tester.tap(daftarBtn);
       await tester.pumpAndSettle();
 
-      // Modal template wajib muncul untuk melengkapi alamat
-      expect(find.byType(LengkapiDataDiriDialog), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(LengkapiDataDiriDialog),
-          matching: find.text('indah@gmail.com'),
-        ),
-        findsOneWidget,
-      );
+      // Profil sudah lengkap dengan NIK & alamat -> langsung sukses tanpa modal tambahan
+      expect(find.byType(LengkapiDataDiriDialog), findsNothing);
+      expect(capturedNik, '3171011008010002');
+      expect(capturedAddress, 'Jl. Asia Afrika No. 10, Bandung');
+      expect(find.textContaining('Pendaftaran berhasil!'), findsOneWidget);
     });
   });
 }

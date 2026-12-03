@@ -150,7 +150,11 @@ class UserService {
     required String phone,
     String? birthDate,
     String? gender,
+    String? nik,
+    String? address,
   }) async {
+    final cleanNik = (nik ?? '').trim();
+    final cleanAddress = (address ?? '').trim();
     if (!Backend.useFirebase) {
       _mockCurrentProfile = UserProfile(
         docId: uid,
@@ -160,6 +164,8 @@ class UserService {
         phone: phone,
         birthDate: birthDate ?? '',
         gender: gender ?? '',
+        address: cleanAddress,
+        nik: cleanNik,
         role: 'pengguna',
         status: 'aktif',
       );
@@ -197,9 +203,13 @@ class UserService {
         'name': (p['name'] as String?) ?? name,
         'email': normalized,
         'phone': (p['phone'] as String?) ?? phone,
-        'address': p['address'],
+        'address': p['address'] ?? cleanAddress,
         'birthDate': p['birthDate'] ?? birthDate ?? '',
         'gender': p['gender'] ?? gender ?? '',
+        if ((p['nik'] as String?)?.isNotEmpty == true)
+          'nik': p['nik']
+        else if (cleanNik.isNotEmpty)
+          'nik': cleanNik,
         'role': role,
         'status': p['status'] ?? 'aktif',
         'specialization': p['specialization'],
@@ -229,6 +239,8 @@ class UserService {
         'phone': phone,
         'birthDate': birthDate ?? '',
         'gender': gender ?? '',
+        if (cleanAddress.isNotEmpty) 'address': cleanAddress,
+        if (cleanNik.isNotEmpty) 'nik': cleanNik,
         'role': 'pengguna',
         'status': 'aktif',
         'settings': {

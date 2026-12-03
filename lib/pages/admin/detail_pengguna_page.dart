@@ -11,7 +11,6 @@ import '../../services/backend.dart';
 import '../../services/notification_payload.dart';
 import '../../services/notification_service.dart';
 import '../../services/user_service.dart';
-import '../common/satusehat_patient_sync_page.dart';
 
 class DetailPenggunaPage extends StatefulWidget {
   final AdminUserModel user;
@@ -302,27 +301,67 @@ class _DetailPenggunaPageState extends State<DetailPenggunaPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 4),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10.0,
-                                        vertical: 3.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _user.status == UserStatus.aktif
-                                            ? const Color(0xFFFFD5C8)
-                                            : const Color(0xFFFFEBD8),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        _user.status.label,
-                                        style: TextStyle(
-                                          fontSize: 11.0,
-                                          fontWeight: FontWeight.bold,
-                                          color: _user.status == UserStatus.aktif
-                                              ? const Color(0xFF9E2A3B)
-                                              : const Color(0xFFC2410C),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10.0,
+                                            vertical: 3.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: _user.status ==
+                                                    UserStatus.aktif
+                                                ? const Color(0xFFFFD5C8)
+                                                : const Color(0xFFFFEBD8),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            _user.status.label,
+                                            style: TextStyle(
+                                              fontSize: 11.0,
+                                              fontWeight: FontWeight.bold,
+                                              color: _user.status ==
+                                                      UserStatus.aktif
+                                                  ? const Color(0xFF9E2A3B)
+                                                  : const Color(0xFFC2410C),
+                                            ),
+                                          ),
                                         ),
-                                      ),
+                                        if (_user.ihsNumber.trim().isNotEmpty)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 9.0,
+                                              vertical: 3.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFDCFCE7),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  LucideIcons.circleCheck,
+                                                  size: 12,
+                                                  color: Color(0xFF15803D),
+                                                ),
+                                                SizedBox(width: 4),
+                                                Text(
+                                                  'Terdaftar SATUSEHAT',
+                                                  style: TextStyle(
+                                                    fontSize: 11.0,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Color(0xFF166534),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -345,56 +384,24 @@ class _DetailPenggunaPageState extends State<DetailPenggunaPage> {
                             _user.nik.isNotEmpty ? _user.nik : '-',
                           ),
                           _buildInfoRow(
-                            'IHS SATUSEHAT',
-                            _user.ihsNumber.isNotEmpty
-                                ? _user.ihsNumber
-                                : 'Belum terhubung',
+                            'Nomor IHS SATUSEHAT',
+                            _user.ihsNumber.trim().isNotEmpty
+                                ? _user.ihsNumber.trim()
+                                : 'Belum memiliki nomor IHS',
+                          ),
+                          _buildInfoRow(
+                            'Status SATUSEHAT',
+                            _user.ihsNumber.trim().isNotEmpty
+                                ? 'Terintegrasi Penuh (Terdaftar SATUSEHAT)'
+                                : (_user.satuSehatStatus == 'gagal'
+                                    ? 'Sinkronisasi Tertunda'
+                                    : 'Belum Terdaftar'),
                           ),
                         ],
                       ),
                     ),
 
                     const SizedBox(height: 16),
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final updated = await Navigator.push<AdminUserModel>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  SatuSehatPatientSyncPage.forAdminUser(_user),
-                            ),
-                          );
-                          if (updated != null && mounted) {
-                            setState(() => _user = updated);
-                          }
-                        },
-                        icon: const Icon(
-                          LucideIcons.heartPulse,
-                          size: 18,
-                          color: primaryMaroon,
-                        ),
-                        label: const Text(
-                          'Sinkronkan ke SATUSEHAT',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.bold,
-                            color: primaryMaroon,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: primaryMaroon),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
 
                     // Action Button
                     if (_user.status == UserStatus.aktif)

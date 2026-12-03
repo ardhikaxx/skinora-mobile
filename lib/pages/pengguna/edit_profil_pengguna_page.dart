@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../components/dialogs/admin_action_dialogs.dart';
 import '../../components/navbottom/pengguna_navbottom.dart';
+import '../../models/user_profile.dart';
 import '../../services/activity_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/backend.dart';
+import '../../services/satusehat_service.dart';
 import '../../services/user_service.dart';
 
 class EditProfilPenggunaPage extends StatefulWidget {
@@ -46,6 +48,8 @@ class _EditProfilPenggunaPageState extends State<EditProfilPenggunaPage> {
   late final TextEditingController _birthDateController;
   late final TextEditingController _nikController;
   String _selectedGender = '';
+  bool _saving = false;
+  UserProfile? _loadedProfile;
 
   /// Inisial avatar, selalu diturunkan dari nama akun (bukan hardcode).
   String _currentInitials = '-';
@@ -64,16 +68,27 @@ class _EditProfilPenggunaPageState extends State<EditProfilPenggunaPage> {
         : 'Perempuan';
     _currentInitials = _initialsOf(_nameController.text);
     _nameController.addListener(_updateInitials);
-    _loadNikIfNeeded();
+    _loadProfileIfNeeded();
   }
 
-  Future<void> _loadNikIfNeeded() async {
-    if (!Backend.useFirebase || widget.initialNik.isNotEmpty) return;
-    final uid = AuthService.uid;
-    if (uid == null) return;
+  Future<void> _loadProfileIfNeeded() async {
+    final uid = AuthService.uid ?? '';
+    if (!Backend.useFirebase && uid.isEmpty) {
+      try {
+        final mock = await UserService.loadByUid('');
+        if (!mounted || mock == null) return;
+        _loadedProfile = mock;
+        if (mock.nik.isNotEmpty && _nikController.text.isEmpty) {
+          _nikController.text = mock.nik;
+        }
+      } catch (_) {}
+      return;
+    }
+    if (uid.isEmpty) return;
     try {
       final profile = await UserService.loadByUid(uid);
       if (!mounted || profile == null) return;
+      _loadedProfile = profile;
       if (profile.nik.isNotEmpty && _nikController.text.isEmpty) {
         _nikController.text = profile.nik;
       }
@@ -140,63 +155,120 @@ class _EditProfilPenggunaPageState extends State<EditProfilPenggunaPage> {
   }
 
   Future<void> _saveProfile() async {
+    if (_saving) return;
     final updatedName = _nameController.text.trim();
     final updatedPhone = _phoneController.text.trim();
     final updatedAddress = _addressController.text.trim();
     final updatedBirth = _birthDateController.text.trim();
     final updatedNik = _nikController.text.trim();
 
-    if (updatedNik.isNotEmpty && !RegExp(r'^\d{16}$').hasMatch(updatedNik)) {
+    if (updatedName.isEmpty ||
+        updatedPhone.isEmpty ||
+        updatedAddress.isEmpty ||
+        updatedBirth.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('NIK harus terdiri dari 16 digit angka.')),
+        const SnackBar(
+          content: Text(
+            'Nama, telepon, alamat, dan tanggal lahir wajib dilengkapi.',
+          ),
+        ),
       );
       return;
     }
 
-    if (Backend.useFirebase && AuthService.uid != null) {
-      try {
-        await UserService.updateOwnProfile(
-          AuthService.uid!,
-          fields: {
-            if (updatedName.isNotEmpty) 'name': updatedName,
-            if (updatedPhone.isNotEmpty) 'phone': updatedPhone,
-            'address': updatedAddress,
-            'birthDate': updatedBirth,
-            'gender': _selectedGender,
-            if (updatedNik.isNotEmpty) 'nik': updatedNik,
-          },
-        );
-        await ActivityService.log(
-          title: 'Mengedit profil',
-          tag: 'Profil',
-          actor: updatedName.isNotEmpty
-              ? updatedName
-              : widget.initialName,
-          actorUid: AuthService.uid!,
-        );
-      } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal menyimpan profil: $e')),
-        );
-        return;
-      }
+    if (!RegExp(r'^\d{16}$').hasMatch(updatedNik)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('NIK wajib diisi tepat 16 digit angka untuk integrasi SATUSEHAT.'),
+        ),
+      );
+      return;
     }
-    if (!mounted) return;
 
-    AdminSuccessDialog.show(
-      context,
-      message: 'Perubahan profil berhasil disimpan',
-      onOk: () {
-        Navigator.pop(context, {
-          'name':
-              updatedName.isNotEmpty ? updatedName : widget.initialName,
-          'phone':
-              updatedPhone.isNotEmpty ? updatedPhone : widget.initialPhone,
+    setState(() => _saving = true);
+
+    final uid = AuthService.uid ?? _loadedProfile?.uid ?? '';
+    final previousNik = (_loadedProfile?.nik ?? widget.initialNik).trim();
+    final nikChanged = previousNik != updatedNik;
+
+    try {
+      await UserService.updateOwnProfile(
+        uid,
+        fields: {
+          'name': updatedName,
+          'phone': updatedPhone,
           'address': updatedAddress,
           'birthDate': updatedBirth,
           'gender': _selectedGender,
           'nik': updatedNik,
+        },
+      );
+      if (Backend.useFirebase && AuthService.uid != null) {
+        await ActivityService.log(
+          title: 'Mengedit profil',
+          tag: 'Profil',
+          actor: updatedName,
+          actorUid: AuthService.uid!,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan profil: $e')),
+      );
+      return;
+    }
+
+    final baseProfile = _loadedProfile ??
+        UserProfile(
+          uid: uid,
+          docId: uid,
+          name: updatedName,
+          email: AuthService.currentUser?.email ?? '',
+          phone: updatedPhone,
+          address: updatedAddress,
+          birthDate: updatedBirth,
+          gender: _selectedGender,
+          nik: updatedNik,
+          role: 'pengguna',
+        );
+
+    final updatedProfile = baseProfile.copyWith(
+      name: updatedName,
+      phone: updatedPhone,
+      address: updatedAddress,
+      birthDate: updatedBirth,
+      gender: _selectedGender,
+      nik: updatedNik,
+    );
+
+    final syncOutcome = await SatuSehatService.tryAutoSyncProfile(
+      updatedProfile,
+      forceSync: nikChanged || !updatedProfile.isSatuSehatSynced,
+    );
+    final syncedProfile = syncOutcome.profile;
+
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    final dialogMessage = syncedProfile.isSatuSehatSynced
+        ? 'Perubahan profil berhasil disimpan dan terintegrasi ke SATUSEHAT (No. IHS: ${syncedProfile.ihsNumber}).'
+        : 'Perubahan profil berhasil disimpan';
+
+    AdminSuccessDialog.show(
+      context,
+      message: dialogMessage,
+      onOk: () {
+        Navigator.pop(context, {
+          'name': updatedName,
+          'phone': updatedPhone,
+          'address': updatedAddress,
+          'birthDate': updatedBirth,
+          'gender': _selectedGender,
+          'nik': updatedNik,
+          'ihsNumber': syncedProfile.ihsNumber,
+          'satuSehatStatus': syncedProfile.satuSehatStatus,
         });
       },
     );
@@ -553,9 +625,9 @@ class _EditProfilPenggunaPageState extends State<EditProfilPenggunaPage> {
 
                         const SizedBox(height: 18),
 
-                        // Field 6: NIK (SATUSEHAT)
+                        // Field 6: NIK (WAJIB - SATUSEHAT)
                         const Text(
-                          'NIK (OPSIONAL - SATUSEHAT)',
+                          'NIK (16 DIGIT - SATUSEHAT)',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.bold,
@@ -609,15 +681,24 @@ class _EditProfilPenggunaPageState extends State<EditProfilPenggunaPage> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton.icon(
-                      onPressed: _saveProfile,
-                      icon: const Icon(
-                        LucideIcons.save,
-                        size: 18,
-                        color: Colors.white,
-                      ),
-                      label: const Text(
-                        'Simpan Perubahan',
-                        style: TextStyle(
+                      onPressed: _saving ? null : _saveProfile,
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              LucideIcons.save,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                      label: Text(
+                        _saving ? 'Menyimpan...' : 'Simpan Perubahan',
+                        style: const TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.bold,
                           color: Colors.white,

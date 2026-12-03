@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/admin_user_model.dart';
 import '../models/satusehat_models.dart';
 import '../models/user_profile.dart';
+import 'backend.dart';
 import 'satusehat_config.dart';
 import 'user_service.dart';
 
@@ -16,10 +18,26 @@ class SatuSehatService {
 
   static const Duration _timeout = Duration(seconds: 20);
 
+  /// Kode wilayah Kemendagri default (DKI Jakarta / Jakarta Pusat / Gambir)
+  /// yang terverifikasi pada server Sandbox SATUSEHAT ketika pasien mendaftar
+  /// otomatis tanpa memilih dropdown wilayah 4 tingkat secara manual.
+  static const String defaultProvinceCode = '31';
+  static const String defaultProvinceName = 'DKI Jakarta';
+  static const String defaultCityCode = '3171';
+  static const String defaultCityName = 'Kota Adm. Jakarta Pusat';
+  static const String defaultDistrictCode = '317101';
+  static const String defaultDistrictName = 'Gambir';
+  static const String defaultVillageCode = '3171011001';
+  static const String defaultVillageName = 'Gambir';
+  static const String defaultPostalCode = '10110';
+
   static http.Client? _clientOverride;
   static String? _cachedToken;
   static DateTime? _tokenExpiresAt;
   static String? _cachedTokenKey;
+
+  /// True jika mock `http.Client` terpasang untuk pengujian.
+  static bool get hasTestHttpClient => _clientOverride != null;
 
   /// Inject custom `http.Client` untuk unit test tanpa jaringan nyata.
   static void setHttpClientForTest(http.Client? client) {
@@ -751,6 +769,81 @@ class SatuSehatService {
   // ---------------------------------------------------------------------------
   // Integrasi langsung dengan UserService (Skinora Firestore / Mock)
   // ---------------------------------------------------------------------------
+
+  /// Melengkapi kode wilayah default Kemendagri jika belum diisi pada [profile].
+  static UserProfile withDefaultRegionIfMissing(UserProfile profile) {
+    if (profile.hasAdministrativeRegion) return profile;
+    return profile.copyWith(
+      provinceCode: profile.provinceCode.trim().isNotEmpty
+          ? profile.provinceCode
+          : defaultProvinceCode,
+      provinceName: profile.provinceName.trim().isNotEmpty
+          ? profile.provinceName
+          : defaultProvinceName,
+      cityCode: profile.cityCode.trim().isNotEmpty
+          ? profile.cityCode
+          : defaultCityCode,
+      cityName: profile.cityName.trim().isNotEmpty
+          ? profile.cityName
+          : defaultCityName,
+      districtCode: profile.districtCode.trim().isNotEmpty
+          ? profile.districtCode
+          : defaultDistrictCode,
+      districtName: profile.districtName.trim().isNotEmpty
+          ? profile.districtName
+          : defaultDistrictName,
+      villageCode: profile.villageCode.trim().isNotEmpty
+          ? profile.villageCode
+          : defaultVillageCode,
+      villageName: profile.villageName.trim().isNotEmpty
+          ? profile.villageName
+          : defaultVillageName,
+      postalCode: profile.postalCode.trim().isNotEmpty
+          ? profile.postalCode
+          : defaultPostalCode,
+    );
+  }
+
+  /// Sinkronisasi otomatis pasien ke SATUSEHAT Sandbox dan menyimpan IHS Number
+  /// ke Firebase saat registrasi atau kelengkapan/perubahan profil pasien.
+  ///
+  /// Tidak melempar exception agar kegagalan jaringan sementara tidak
+  /// menggagalkan pembuatan akun / penyimpanan profil; status error tetap
+  /// dicatat di Firestore melalui [syncAndPersistUserProfile].
+  static Future<({UserProfile profile, SatuSehatPatientSyncResult? result, String? error})>
+      tryAutoSyncProfile(
+    UserProfile profile, {
+    bool forceSync = false,
+  }) async {
+    if (profile.role != 'pengguna' || !profile.isPatientProfileComplete) {
+      return (profile: profile, result: null, error: null);
+    }
+    if (!forceSync && profile.isSatuSehatSynced) {
+      return (profile: profile, result: null, error: null);
+    }
+    if (!Backend.useFirebase && !hasTestHttpClient) {
+      return (profile: profile, result: null, error: null);
+    }
+
+    final prepared = withDefaultRegionIfMissing(profile);
+    try {
+      final res = await syncAndPersistUserProfile(prepared);
+      final syncedProfile = prepared.copyWith(
+        ihsNumber: res.ihsNumber,
+        satuSehatStatus: 'terhubung',
+        satuSehatSyncedAt: res.syncedAtIso,
+        satuSehatLastError: '',
+      );
+      return (profile: syncedProfile, result: res, error: null);
+    } catch (e) {
+      debugPrint('[SATUSEHAT] Auto-sync gagal: $e');
+      final failedProfile = prepared.copyWith(
+        satuSehatStatus: 'gagal',
+        satuSehatLastError: e.toString(),
+      );
+      return (profile: failedProfile, result: null, error: e.toString());
+    }
+  }
 
   /// Sinkronkan [UserProfile] ke SATUSEHAT lalu simpan IHS Number & metadata
   /// ke Firestore `users/{uid}` (atau mock profile saat pengujian).

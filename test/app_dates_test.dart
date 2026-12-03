@@ -157,20 +157,23 @@ void main() {
 
     test('isConsultationExpired mendeteksi sesi kadaluarsa dari berbagai format', () {
       final now = AppDates.nowWib();
-      final todayIso = AppDates.iso(now);
-      final pastHour = (now.hour - 1).clamp(0, 23).toString().padLeft(2, '0');
+      final pastDt = now.subtract(const Duration(hours: 1));
+      final pastIso = AppDates.iso(pastDt);
+      final pastHour = pastDt.hour.toString().padLeft(2, '0');
       final pastSlot = '$pastHour.00 - $pastHour.15 WIB';
 
       expect(
-        AppDates.isConsultationExpired(dateIso: todayIso, timeEnd: pastSlot),
+        AppDates.isConsultationExpired(dateIso: pastIso, timeEnd: pastSlot),
         isTrue,
       );
 
-      final futureHour = (now.hour + 2).clamp(0, 23).toString().padLeft(2, '0');
+      final futureDt = now.add(const Duration(hours: 2));
+      final futureIso = AppDates.iso(futureDt);
+      final futureHour = futureDt.hour.toString().padLeft(2, '0');
       final futureSlot = '$futureHour.00 - $futureHour.15 WIB';
 
       expect(
-        AppDates.isConsultationExpired(dateIso: todayIso, timeEnd: futureSlot),
+        AppDates.isConsultationExpired(dateIso: futureIso, timeEnd: futureSlot),
         isFalse,
       );
     });

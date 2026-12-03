@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/user_profile.dart';
 import '../../services/auth_service.dart';
+import '../../services/satusehat_service.dart';
 import '../../services/user_service.dart';
 import '../../utils/app_dates.dart';
 
@@ -47,6 +48,7 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
   static const Color borderColor = Color(0xFFE8E8E8);
 
   late final TextEditingController _nameController;
+  late final TextEditingController _nikController;
   late final TextEditingController _emailController;
   late final TextEditingController _phoneController;
   late final TextEditingController _birthDateController;
@@ -62,6 +64,7 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.profile.name);
+    _nikController = TextEditingController(text: widget.profile.nik);
     _emailController = TextEditingController(text: widget.profile.email);
     _phoneController = TextEditingController(text: widget.profile.phone);
     _birthDateController = TextEditingController(text: widget.profile.birthDate);
@@ -78,6 +81,7 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
   @override
   void dispose() {
     _nameController.dispose();
+    _nikController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _birthDateController.dispose();
@@ -120,6 +124,7 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
 
   Future<void> _handleSave() async {
     final name = _nameController.text.trim();
+    final nik = _nikController.text.trim();
     final phone = _phoneController.text.trim();
     final birthDate = _birthDateController.text.trim();
     final gender = _selectedGender;
@@ -127,6 +132,11 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
 
     if (name.isEmpty) {
       setState(() => _errorMessage = 'Nama lengkap wajib diisi.');
+      return;
+    }
+
+    if (!RegExp(r'^\d{16}$').hasMatch(nik)) {
+      setState(() => _errorMessage = 'NIK wajib diisi tepat 16 digit angka.');
       return;
     }
 
@@ -168,6 +178,7 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
         uid,
         fields: {
           'name': name,
+          'nik': nik,
           'phone': phone,
           'birthDate': birthDate,
           'gender': gender,
@@ -177,14 +188,20 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
 
       final updated = widget.profile.copyWith(
         name: name,
+        nik: nik,
         phone: phone,
         birthDate: birthDate,
         gender: gender,
         address: address,
       );
 
+      final syncOutcome = await SatuSehatService.tryAutoSyncProfile(
+        updated,
+        forceSync: widget.profile.nik.trim() != nik || !updated.isSatuSehatSynced,
+      );
+
       if (!mounted) return;
-      Navigator.of(context).pop(updated);
+      Navigator.of(context).pop(syncOutcome.profile);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -367,6 +384,28 @@ class _LengkapiDataDiriDialogState extends State<LengkapiDataDiriDialog> {
                           hint: 'Nama Lengkap Anda',
                           prefixIcon: LucideIcons.user,
                         ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // NIK (16 DIGIT - SATUSEHAT)
+                      const Text(
+                        'NIK (16 DIGIT)',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: labelTextColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _nikController,
+                        keyboardType: TextInputType.number,
+                        maxLength: 16,
+                        decoration: _buildInputDecoration(
+                          hint: '16 digit NIK KTP',
+                          prefixIcon: LucideIcons.idCard,
+                        ).copyWith(counterText: ''),
                       ),
                       const SizedBox(height: 14),
 

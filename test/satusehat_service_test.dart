@@ -1,18 +1,21 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:skinora_app/components/dialogs/admin_action_dialogs.dart';
+import 'package:skinora_app/components/dialogs/lengkapi_data_diri_dialog.dart';
 import 'package:skinora_app/models/admin_user_model.dart';
 import 'package:skinora_app/models/satusehat_models.dart';
 import 'package:skinora_app/models/user_profile.dart';
 import 'package:skinora_app/pages/admin/detail_pengguna_page.dart';
 import 'package:skinora_app/pages/admin/manajemen_pengguna_page.dart';
 import 'package:skinora_app/pages/admin/pengaturan_admin_page.dart';
-import 'package:skinora_app/pages/common/satusehat_patient_sync_page.dart';
+import 'package:skinora_app/pages/auth/register_page.dart';
+import 'package:skinora_app/pages/pengguna/edit_profil_pengguna_page.dart';
 import 'package:skinora_app/pages/pengguna/profil_pengguna_page.dart';
+import 'package:skinora_app/services/auth_service.dart';
 import 'package:skinora_app/services/satusehat_config.dart';
 import 'package:skinora_app/services/satusehat_service.dart';
 import 'package:skinora_app/services/user_service.dart';
@@ -46,12 +49,14 @@ void main() {
     SatuSehatConfig.setOverride(null);
     SatuSehatService.setHttpClientForTest(null);
     UserService.setMockCurrentProfile(null);
+    AuthService.mockRegisterHandler = null;
   });
 
   tearDown(() {
     SatuSehatConfig.setOverride(null);
     SatuSehatService.setHttpClientForTest(null);
     UserService.setMockCurrentProfile(null);
+    AuthService.mockRegisterHandler = null;
   });
 
   group('SatuSehatConfig', () {
@@ -399,68 +404,12 @@ void main() {
     });
   });
 
-  group('UI Integrasi SATUSEHAT', () {
-    testWidgets('SatuSehatPatientSyncPage dapat tes koneksi dan kirim data pasien ke SATUSEHAT', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      SatuSehatService.setHttpClientForTest(MockClient((req) async {
+  group('Integrasi Otomatis SATUSEHAT & Tampilan IHS', () {
+    MockClient mockSatuSehatClient({String ihsNumber = 'P1234567890'}) {
+      return MockClient((req) async {
         if (req.url.path.endsWith('/accesstoken')) {
           return http.Response(
-            jsonEncode({'access_token': 'tok_ui', 'expires_in': '3600'}),
-            200,
-          );
-        }
-        if (req.url.path.contains('/masterdata/v1/provinces')) {
-          return http.Response(
-            jsonEncode({
-              'data': [
-                {'code': '31', 'parent_code': '', 'bps_code': '31', 'name': 'DKI Jakarta'},
-              ],
-            }),
-            200,
-          );
-        }
-        if (req.url.path.contains('/masterdata/v1/cities')) {
-          return http.Response(
-            jsonEncode({
-              'data': [
-                {'code': '3171', 'parent_code': '31', 'bps_code': '3173', 'name': 'Kota Adm. Jakarta Pusat'},
-              ],
-            }),
-            200,
-          );
-        }
-        if (req.url.path.contains('/masterdata/v1/districts')) {
-          return http.Response(
-            jsonEncode({
-              'data': [
-                {'code': '317101', 'parent_code': '3171', 'bps_code': '3173080', 'name': 'Gambir'},
-              ],
-            }),
-            200,
-          );
-        }
-        if (req.url.path.contains('/masterdata/v1/sub-districts')) {
-          return http.Response(
-            jsonEncode({
-              'data': [
-                {'code': '3171011001', 'parent_code': '317101', 'bps_code': '3173080003', 'name': 'Gambir'},
-              ],
-            }),
-            200,
-          );
-        }
-        if (req.url.path.endsWith('/Organization/00e3b782-a631-43ab-9187-1971043abdd6')) {
-          return http.Response(
-            jsonEncode({
-              'resourceType': 'Organization',
-              'id': '00e3b782-a631-43ab-9187-1971043abdd6',
-              'name': 'STAGING Skinora',
-              'active': true,
-            }),
+            jsonEncode({'access_token': 'tok_auto', 'expires_in': '3600'}),
             200,
           );
         }
@@ -472,126 +421,200 @@ void main() {
         }
         if (req.method == 'POST' && req.url.path.endsWith('/Patient')) {
           return http.Response(
-            jsonEncode({'resourceType': 'Patient', 'id': 'P1234567890'}),
+            jsonEncode({'resourceType': 'Patient', 'id': ihsNumber}),
             201,
           );
         }
         return http.Response('Not found', 404);
-      }));
+      });
+    }
 
-      final profile = UserProfile(
-        uid: 'ui_user_1',
-        docId: 'ui_user_1',
-        name: 'Ayu Lestari',
-        email: 'ayu@skinora.id',
-        phone: '081234567890',
-        address: 'Jl. Medan Merdeka Selatan No. 5',
-        birthDate: '1997-08-17',
-        gender: 'Perempuan',
-      );
-      UserService.setMockCurrentProfile(profile);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SatuSehatPatientSyncPage.forPatient(profile),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Tes Koneksi Sandbox
-      await tester.tap(find.text('Tes Koneksi'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Koneksi aktif: STAGING Skinora (Status: Aktif)'),
-        findsOneWidget,
-      );
-
-      // Isi NIK 16 digit
-      await tester.enterText(
-        find.widgetWithText(TextField, '3171012345678902'),
-        '3171011708970001',
-      );
-
-      // Pastikan badge SANDBOX header, preset Jakarta, dan preview payload tidak tampil
-      expect(find.text('SANDBOX'), findsNothing);
-      expect(find.text('Isi Wilayah Contoh Jakarta (Sandbox)'), findsNothing);
-      expect(find.text('Preview Payload FHIR R4 Patient'), findsNothing);
-
-      // Pilih wilayah bertingkat dari dropdown Masterdata SATUSEHAT
-      Future<void> selectRegion(String hintText, String optionText) async {
-        final dropdown = find.ancestor(
-          of: find.text(hintText),
-          matching: find.byType(DropdownButton<String>),
-        );
-        await tester.ensureVisible(dropdown);
-        await tester.tap(dropdown);
-        await tester.pumpAndSettle();
-        final option = find.text(optionText).last;
-        await tester.tap(option);
-        await tester.pumpAndSettle();
-      }
-
-      await selectRegion('Pilih Provinsi', 'DKI Jakarta (31)');
-      await selectRegion(
-        'Pilih Kota / Kabupaten',
-        'Kota Adm. Jakarta Pusat (3171)',
-      );
-      await selectRegion('Pilih Kecamatan', 'Gambir (317101)');
-      await selectRegion('Pilih Kelurahan / Desa', 'Gambir (3171011001)');
-
-      // Kirim pasien ke SATUSEHAT
-      final sendBtn = find.text('Kirim Pasien ke SATUSEHAT');
-      await tester.ensureVisible(sendBtn);
-      await tester.tap(sendBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Pasien Terdaftar di SATUSEHAT'), findsOneWidget);
-      expect(find.textContaining('P1234567890'), findsWidgets);
-      expect(find.textContaining('Respon SATUSEHAT'), findsNothing);
-    });
-
-    testWidgets('Modal sukses & konfirmasi tidak overflow di layar ponsel sempit (360px)', (tester) async {
-      tester.view.physicalSize = const Size(360, 780);
+    testWidgets('RegisterPage otomatis mendaftarkan pasien ke SATUSEHAT dan menyimpan nomor IHS', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                AdminSuccessDialog(
-                  title: 'Pasien Terdaftar di SATUSEHAT',
-                  message: 'Sinkronisasi berhasil dengan IHS Number P1234567890.',
-                ),
-              ],
-            ),
-          ),
-        ),
+      SatuSehatService.setHttpClientForTest(
+        mockSatuSehatClient(ihsNumber: 'P7778889990'),
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Pasien Terdaftar di SATUSEHAT'), findsOneWidget);
-      expect(tester.takeException(), isNull);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AdminConfirmDialog(
-              title: 'Konfirmasi Sinkronisasi SATUSEHAT Pasien',
-              message: 'Kirim data pasien ke SATUSEHAT sekarang?',
-              confirmLabel: 'Kirim',
-              onConfirm: () {},
-            ),
-          ),
-        ),
-      );
+      AuthService.mockRegisterHandler = ({
+        required name,
+        required email,
+        required phone,
+        required password,
+        birthDate,
+        gender,
+        nik,
+        address,
+      }) async {
+        return _FakeUserCredential();
+      };
+
+      await tester.pumpWidget(const MaterialApp(home: RegisterPage()));
       await tester.pumpAndSettle();
-      expect(find.text('Konfirmasi Sinkronisasi SATUSEHAT Pasien'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nama Anda'),
+        'Ayu Lestari',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, '16 digit NIK KTP'),
+        '3171011708970001',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'contoh@email.com'),
+        'ayu@skinora.id',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, '081234567890'),
+        '081234567890',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Pilih Tanggal Lahir (YYYY-MM-DD)'),
+        '1997-08-17',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Alamat domisili lengkap'),
+        'Jl. Medan Merdeka Selatan No. 5',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Minimal 4 karakter'),
+        'secret123',
+      );
+
+      final daftarBtn = find.text('Daftar');
+      await tester.ensureVisible(daftarBtn);
+      await tester.tap(daftarBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('No. IHS: P7778889990'), findsOneWidget);
+      final saved = await UserService.loadByUid('mock_user_uid');
+      expect(saved, isNotNull);
+      expect(saved!.nik, '3171011708970001');
+      expect(saved.ihsNumber, 'P7778889990');
+      expect(saved.satuSehatStatus, 'terhubung');
     });
 
-    testWidgets('ProfilPenggunaPage, DetailPenggunaPage, dan PengaturanAdminPage menampilkan entry SATUSEHAT', (tester) async {
+    testWidgets('LengkapiDataDiriDialog otomatis menyinkronkan pasien Google ke SATUSEHAT dan menyimpan nomor IHS', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SatuSehatService.setHttpClientForTest(
+        mockSatuSehatClient(ihsNumber: 'P5556667771'),
+      );
+
+      final googleProfile = UserProfile(
+        uid: 'google_u1',
+        docId: 'google_u1',
+        name: 'Budi Santoso',
+        email: 'budi@gmail.com',
+        role: 'pengguna',
+      );
+      UserService.setMockCurrentProfile(googleProfile);
+
+      UserProfile? savedResult;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async {
+                  savedResult = await LengkapiDataDiriDialog.show(
+                    context,
+                    profile: googleProfile,
+                  );
+                },
+                child: const Text('Buka Modal'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Buka Modal'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, '16 digit NIK KTP'),
+        '3171012345678902',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, '081234567890'),
+        '081298765432',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Pilih Tanggal Lahir (YYYY-MM-DD)'),
+        '1998-04-12',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Jl. Melati No. 123, Kelurahan, Kota...'),
+        'Jl. Gatot Subroto No. 88',
+      );
+
+      await tester.tap(find.text('Simpan & Lanjutkan'));
+      await tester.pumpAndSettle();
+
+      expect(savedResult, isNotNull);
+      expect(savedResult!.ihsNumber, 'P5556667771');
+      expect(savedResult!.satuSehatStatus, 'terhubung');
+      final persisted = await UserService.loadByUid('google_u1');
+      expect(persisted!.ihsNumber, 'P5556667771');
+    });
+
+    testWidgets('EditProfilPenggunaPage otomatis mendapatkan nomor IHS saat data dan NIK dilengkapi', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SatuSehatService.setHttpClientForTest(
+        mockSatuSehatClient(ihsNumber: 'P4443332221'),
+      );
+
+      final profile = UserProfile(
+        uid: 'edit_u1',
+        docId: 'edit_u1',
+        name: 'Dewi Anggraini',
+        email: 'dewi@gmail.com',
+        role: 'pengguna',
+      );
+      UserService.setMockCurrentProfile(profile);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: EditProfilPenggunaPage(
+            initialName: 'Dewi Anggraini',
+            initialPhone: '081234567890',
+            initialAddress: 'Jl. Diponegoro No. 12',
+            initialBirthDate: '1996-03-10',
+            initialGender: 'Perempuan',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, '16 digit NIK KTP'),
+        '3171011003960004',
+      );
+      final saveBtn = find.text('Simpan Perubahan');
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('No. IHS: P4443332221'), findsOneWidget);
+      final updated = await UserService.loadByUid('edit_u1');
+      expect(updated!.nik, '3171011003960004');
+      expect(updated.ihsNumber, 'P4443332221');
+      expect(updated.satuSehatStatus, 'terhubung');
+    });
+
+    testWidgets('ProfilPenggunaPage, DetailPenggunaPage, dan PengaturanAdminPage tidak menampilkan menu integrasi manual; Admin melihat Nomor IHS', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -599,7 +622,8 @@ void main() {
 
       await tester.pumpWidget(const MaterialApp(home: ProfilPenggunaPage()));
       await tester.pumpAndSettle();
-      expect(find.text('Integrasi SATUSEHAT'), findsOneWidget);
+      expect(find.text('Integrasi SATUSEHAT'), findsNothing);
+      expect(find.text('NIK / IHS SATUSEHAT'), findsOneWidget);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -612,16 +636,22 @@ void main() {
               address: 'Jakarta',
               birthDate: '1999-01-01',
               gender: 'Perempuan',
+              nik: '3171012345678902',
+              ihsNumber: 'P20396488189',
+              satuSehatStatus: 'terhubung',
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Sinkronkan ke SATUSEHAT'), findsOneWidget);
+      expect(find.text('Sinkronkan ke SATUSEHAT'), findsNothing);
+      expect(find.text('Terdaftar SATUSEHAT'), findsOneWidget);
+      expect(find.text('P20396488189'), findsOneWidget);
+      expect(find.text('Terintegrasi Penuh (Terdaftar SATUSEHAT)'), findsOneWidget);
 
       await tester.pumpWidget(const MaterialApp(home: PengaturanAdminPage()));
       await tester.pumpAndSettle();
-      expect(find.text('SATUSEHAT Sandbox (Data Pasien)'), findsOneWidget);
+      expect(find.text('SATUSEHAT Sandbox (Data Pasien)'), findsNothing);
     });
 
     testWidgets('ManajemenPenggunaPage menampilkan badge dan filter pasien terintegrasi SATUSEHAT', (tester) async {
@@ -679,4 +709,9 @@ void main() {
       expect(find.text('Pasien Belum Sinkron'), findsOneWidget);
     });
   });
+}
+
+class _FakeUserCredential implements UserCredential {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

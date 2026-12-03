@@ -44,6 +44,8 @@ class AuthService {
     required String password,
     String? birthDate,
     String? gender,
+    String? nik,
+    String? address,
   })? mockRegisterHandler;
 
   static bool _googleSignInInitialized = false;
@@ -114,6 +116,8 @@ class AuthService {
     required String password,
     String? birthDate,
     String? gender,
+    String? nik,
+    String? address,
   }) async {
     if (mockRegisterHandler != null) {
       await UserService.createProfileOnRegister(
@@ -123,6 +127,8 @@ class AuthService {
         phone: phone,
         birthDate: birthDate,
         gender: gender,
+        nik: nik,
+        address: address,
       );
       return await mockRegisterHandler!(
         name: name,
@@ -131,6 +137,8 @@ class AuthService {
         password: password,
         birthDate: birthDate,
         gender: gender,
+        nik: nik,
+        address: address,
       );
     }
     // Email selalu lowercase agar cocok dengan doc ID provision
@@ -158,6 +166,8 @@ class AuthService {
         phone: phone,
         birthDate: birthDate,
         gender: gender,
+        nik: nik,
+        address: address,
       );
     } catch (_) {
       // Bersihkan Auth account bila profile gagal dibuat (tidak orphan).

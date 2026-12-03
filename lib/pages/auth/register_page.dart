@@ -7,6 +7,7 @@ import '../../models/user_profile.dart';
 import '../../services/activity_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/backend.dart';
+import '../../services/satusehat_service.dart';
 import '../../services/user_service.dart';
 import '../dokter/dokter_main_page.dart';
 import '../pengguna/pengguna_main_page.dart';
@@ -26,9 +27,11 @@ class _RegisterPageState extends State<RegisterPage> {
   static const Color borderColor = Color(0xFFE8E8E8);
 
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _nikController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _birthDateController = TextEditingController();
+  final TextEditingController _addressController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
 
   String _selectedGender = 'Perempuan';
@@ -40,9 +43,11 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   void dispose() {
     _nameController.dispose();
+    _nikController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _birthDateController.dispose();
+    _addressController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -82,23 +87,37 @@ class _RegisterPageState extends State<RegisterPage> {
   /// Admin tidak bisa register; dokter baru mewarisi role dari provision.
   Future<void> _handleRegister() async {
     final name = _nameController.text.trim();
+    final nik = _nikController.text.trim();
     final email = _emailController.text.trim();
     final phone = _phoneController.text.trim();
     final birthDate = _birthDateController.text.trim();
     final gender = _selectedGender;
+    final address = _addressController.text.trim();
     final password = _passwordController.text;
 
     if (name.isEmpty ||
+        nik.isEmpty ||
         email.isEmpty ||
         phone.isEmpty ||
         birthDate.isEmpty ||
         gender.isEmpty ||
+        address.isEmpty ||
         password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Silahkan lengkapi semua kolom pendaftaran (termasuk tanggal lahir dan jenis kelamin).',
+            'Silahkan lengkapi semua kolom pendaftaran (termasuk NIK, tanggal lahir, jenis kelamin, dan alamat).',
           ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    if (!RegExp(r'^\d{16}$').hasMatch(nik)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('NIK wajib diisi tepat 16 digit angka.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -134,6 +153,8 @@ class _RegisterPageState extends State<RegisterPage> {
         password: password,
         birthDate: birthDate,
         gender: gender,
+        nik: nik,
+        address: address,
       );
       UserProfile? profile = await AuthService.loadProfile();
       final role = profile?.role ?? 'pengguna';
@@ -172,7 +193,7 @@ class _RegisterPageState extends State<RegisterPage> {
         return;
       }
 
-      // Khusus role pengguna: wajib melengkapi data diri (termasuk alamat) via modal template
+      // Khusus role pengguna: lengkapi bila masih ada field kurang, lalu sinkron otomatis ke SATUSEHAT
       if (role == 'pengguna' && profile != null && !profile.isPatientProfileComplete) {
         if (mounted) setState(() => _busy = false);
         final updated = await LengkapiDataDiriDialog.show(
@@ -186,6 +207,20 @@ class _RegisterPageState extends State<RegisterPage> {
         profile = updated;
       }
 
+      String ihsInfo = '';
+      if (role == 'pengguna' && profile != null) {
+        final syncOutcome = await SatuSehatService.tryAutoSyncProfile(profile);
+        profile = syncOutcome.profile;
+        if (syncOutcome.result != null &&
+            syncOutcome.result!.ihsNumber.isNotEmpty) {
+          ihsInfo =
+              '\n\nAkun Anda telah terintegrasi dengan SATUSEHAT (No. IHS: ${syncOutcome.result!.ihsNumber}).';
+        } else if (profile.isSatuSehatSynced) {
+          ihsInfo =
+              '\n\nAkun Anda telah terintegrasi dengan SATUSEHAT (No. IHS: ${profile.ihsNumber}).';
+        }
+      }
+
       if (!mounted) return;
 
       final Widget home = role == 'dokter'
@@ -194,7 +229,8 @@ class _RegisterPageState extends State<RegisterPage> {
       setState(() => _busy = false);
       AdminSuccessDialog.show(
         context,
-        message: 'Pendaftaran berhasil! Selamat datang, ${profile?.name ?? name}.',
+        message:
+            'Pendaftaran berhasil! Selamat datang, ${profile?.name ?? name}.$ihsInfo',
         onOk: () {
           Navigator.pushReplacement(
             context,
@@ -267,7 +303,7 @@ class _RegisterPageState extends State<RegisterPage> {
         return;
       }
 
-      // Wajib melengkapi data diri pasien jika belum lengkap
+      // Wajib melengkapi data diri pasien (termasuk NIK) jika belum lengkap
       UserProfile currentProfile = profile;
       if (!profile.isPatientProfileComplete) {
         if (!mounted) return;
@@ -283,6 +319,11 @@ class _RegisterPageState extends State<RegisterPage> {
         currentProfile = updated;
       }
 
+      final syncOutcome = await SatuSehatService.tryAutoSyncProfile(
+        currentProfile,
+      );
+      currentProfile = syncOutcome.profile;
+
       await ActivityService.log(
         title: 'Pendaftaran Google berhasil',
         tag: 'Register',
@@ -290,12 +331,16 @@ class _RegisterPageState extends State<RegisterPage> {
         actorUid: currentProfile.uid,
       );
 
+      final ihsInfo = currentProfile.isSatuSehatSynced
+          ? '\n\nAkun Anda telah terintegrasi dengan SATUSEHAT (No. IHS: ${currentProfile.ihsNumber}).'
+          : '';
+
       if (!mounted) return;
       setState(() => _busy = false);
       AdminSuccessDialog.show(
         context,
         message:
-            'Pendaftaran berhasil! Selamat datang, ${currentProfile.name}.',
+            'Pendaftaran berhasil! Selamat datang, ${currentProfile.name}.$ihsInfo',
         onOk: () {
           Navigator.pushReplacement(
             context,
@@ -415,6 +460,48 @@ class _RegisterPageState extends State<RegisterPage> {
                           textCapitalization: TextCapitalization.words,
                           decoration: InputDecoration(
                             hintText: 'Nama Anda',
+                            hintStyle: TextStyle(
+                              color: Colors.grey.shade400,
+                              fontSize: 14,
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: borderColor, width: 1.2),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: primaryColor, width: 1.5),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // NIK Label
+                        const Text(
+                          'NIK (16 DIGIT)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: labelTextColor,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
+                        // NIK TextField
+                        TextField(
+                          controller: _nikController,
+                          keyboardType: TextInputType.number,
+                          maxLength: 16,
+                          decoration: InputDecoration(
+                            hintText: '16 digit NIK KTP',
+                            counterText: '',
                             hintStyle: TextStyle(
                               color: Colors.grey.shade400,
                               fontSize: 14,
@@ -616,6 +703,46 @@ class _RegisterPageState extends State<RegisterPage> {
                                   child: Text(g),
                                 );
                               }).toList(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // ALAMAT LENGKAP Label
+                        const Text(
+                          'ALAMAT LENGKAP',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: labelTextColor,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
+                        // ALAMAT LENGKAP TextField
+                        TextField(
+                          controller: _addressController,
+                          maxLines: 2,
+                          decoration: InputDecoration(
+                            hintText: 'Alamat domisili lengkap',
+                            hintStyle: TextStyle(
+                              color: Colors.grey.shade400,
+                              fontSize: 14,
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: borderColor, width: 1.2),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: primaryColor, width: 1.5),
                             ),
                           ),
                         ),

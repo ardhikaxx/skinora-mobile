@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../components/buttons/google_auth_button.dart';
@@ -7,6 +9,7 @@ import '../../services/activity_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/backend.dart';
 import '../../services/login_preference_service.dart';
+import '../../services/satusehat_service.dart';
 import '../../services/user_service.dart';
 import '../admin/admin_main_page.dart';
 import '../dokter/dokter_main_page.dart';
@@ -257,6 +260,13 @@ class _LoginPageState extends State<LoginPage> {
     // Non-blocking: kegagalan menyimpan preferensi tidak menghalangi login.
     await _persistRememberChoice(email);
 
+    // ── Tahap 4b: Sinkron otomatis SATUSEHAT bila pasien sudah punya NIK tapi belum ber-IHS ──
+    if (profile.role == 'pengguna' &&
+        profile.isPatientProfileComplete &&
+        !profile.isSatuSehatSynced) {
+      unawaited(SatuSehatService.tryAutoSyncProfile(profile));
+    }
+
     // ── Tahap 5: Navigasi ke halaman sesuai role ──
     if (!mounted) return;
     _routeToHome(profile.role);
@@ -359,6 +369,15 @@ class _LoginPageState extends State<LoginPage> {
           return;
         }
         currentProfile = updated;
+      }
+
+      if (currentProfile.role == 'pengguna' &&
+          currentProfile.isPatientProfileComplete &&
+          !currentProfile.isSatuSehatSynced) {
+        final syncOutcome = await SatuSehatService.tryAutoSyncProfile(
+          currentProfile,
+        );
+        currentProfile = syncOutcome.profile;
       }
 
       // ── Tahap: Log Aktivitas ──
